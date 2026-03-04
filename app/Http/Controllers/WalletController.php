@@ -22,7 +22,7 @@ class WalletController extends Controller
     {
         $data = $request->validate([
             'transaction_type' => ['required', 'in:deposit,deduction,refund'],
-            'payment_method' => ['required', 'in:wallet,cash,pos,transfer,online'],
+            'payment_method' => ['required', 'in:cash,pos,transfer,online'],
             'amount' => ['required', 'numeric', 'min:0.01'],
             'description' => ['nullable', 'string'],
             'service' => ['nullable', 'string'],

@@ -61,4 +61,55 @@ class AccountsController extends Controller
 
         return redirect()->route('accounts.index')->with('status', 'Financial record captured successfully.');
     }
+
+    public function reports(Request $request)
+    {
+        $period = $request->get('period', 'today');
+
+        $from = match ($period) {
+            'week'  => now()->startOfWeek(),
+            'month' => now()->startOfMonth(),
+            'year'  => now()->startOfYear(),
+            default => now()->startOfDay(),
+        };
+
+        $to = now();
+
+        $totalIncome = FinancialRecord::where('record_type', 'income')
+            ->whereBetween('recorded_at', [$from, $to])
+            ->sum('amount');
+
+        $totalExpenses = FinancialRecord::where('record_type', 'expense')
+            ->whereBetween('recorded_at', [$from, $to])
+            ->sum('amount');
+
+        $byDepartment = FinancialRecord::with('department')
+            ->select('department_id', DB::raw('SUM(amount) as total'))
+            ->where('record_type', 'income')
+            ->whereBetween('recorded_at', [$from, $to])
+            ->groupBy('department_id')
+            ->get();
+
+        $byChannel = FinancialRecord::select('payment_channel', DB::raw('SUM(amount) as total'))
+            ->where('record_type', 'income')
+            ->whereBetween('recorded_at', [$from, $to])
+            ->groupBy('payment_channel')
+            ->pluck('total', 'payment_channel');
+
+        // Daily trend for the last 30 days (for chart)
+        $dailyTrend = FinancialRecord::select(
+                DB::raw("strftime('%Y-%m-%d', recorded_at) as day"),
+                DB::raw('SUM(CASE WHEN record_type = \'income\' THEN amount ELSE 0 END) as income'),
+                DB::raw('SUM(CASE WHEN record_type = \'expense\' THEN amount ELSE 0 END) as expenses')
+            )
+            ->where('recorded_at', '>=', now()->subDays(30))
+            ->groupBy('day')
+            ->orderBy('day')
+            ->get();
+
+        return view('accounts.reports', compact(
+            'totalIncome', 'totalExpenses', 'byDepartment',
+            'byChannel', 'dailyTrend', 'period'
+        ));
+    }
 }

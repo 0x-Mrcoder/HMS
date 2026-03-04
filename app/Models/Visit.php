@@ -85,4 +85,9 @@ class Visit extends Model
     {
         return $this->hasMany(NursingNote::class);
     }
+
+    public function nursingActivities()
+    {
+        return $this->hasMany(NursingActivity::class);
+    }
 }

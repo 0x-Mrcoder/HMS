@@ -6,6 +6,7 @@ use App\Models\Patient;
 use App\Models\LabTest;
 use App\Models\Prescription;
 use App\Models\Visit;
+use App\Models\Surgery;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 
@@ -62,18 +63,18 @@ class DoctorPortalController extends Controller
         $postOpPatients = [];
 
         if ($isSurgeon) {
-            $surgeriesToday = \App\Models\Surgery::with(['patient'])
+            $surgeriesToday = Surgery::with(['patient'])
                 ->whereDate('scheduled_at', $today)
                 ->where('status', 'scheduled')
                 ->get();
                 
-            $preOpQueue = \App\Models\Surgery::with(['patient'])
+            $preOpQueue = Surgery::with(['patient'])
                 ->whereIn('status', ['scheduled', 'pending']) 
                 ->orderBy('scheduled_at')
                 ->limit(10)
                 ->get();
 
-             $postOpPatients = \App\Models\Surgery::with(['patient'])
+             $postOpPatients = Surgery::with(['patient'])
                 ->where('status', 'completed')
                 ->latest('scheduled_at')
                 ->limit(5)
@@ -170,24 +171,53 @@ class DoctorPortalController extends Controller
             return back()->withErrors(['bed_id' => 'Selected bed is no longer available.']);
         }
 
-        // Create Admission
-        \App\Models\Admission::create([
-            'patient_id' => $visit->patient_id,
-            'visit_id' => $visit->id,
-            'ward_id' => $data['ward_id'],
-            'bed_id' => $data['bed_id'],
-            'status' => 'admitted',
-            'admitted_by' => Auth::user()->name,
-            'admitted_at' => now(),
-        ]);
+        $visit->load('patient.wallet');
+        $admissionFee = 5000.00; // Determine fee, e.g. from Ward/Bed type or Service table
+        $wallet = $visit->patient->wallet;
 
-        // Update Bed Status
-        $bed->update(['status' => 'occupied']);
+        if ($admissionFee > 0) {
+            if (!$wallet || $wallet->balance < $admissionFee) {
+                return back()->with('error', 'Insufficient wallet balance for admission. Required: ₦' . number_format($admissionFee, 2));
+            }
+        }
 
-        // Update Visit Status
-        $visit->update(['status' => 'in_progress']); // Or 'admitted' if enum allows
+        \Illuminate\Support\Facades\DB::transaction(function () use ($visit, $data, $bed, $admissionFee, $wallet) {
+            // Create Admission
+            \App\Models\Admission::create([
+                'patient_id' => $visit->patient_id,
+                'visit_id' => $visit->id,
+                'ward_id' => $data['ward_id'],
+                'bed_id' => $data['bed_id'],
+                'status' => 'admitted',
+                'admitted_by' => Auth::user()->name,
+                'admitted_at' => now(),
+            ]);
 
-        return back()->with('status', 'Patient admitted successfully.');
+            // Update Bed Status
+            $bed->update(['status' => 'occupied']);
+
+            // Update Visit Status
+            $visit->update(['status' => 'in_progress']);
+
+            if ($admissionFee > 0 && $wallet) {
+                $wallet->refresh();
+                $newBalance = $wallet->balance - $admissionFee;
+                $wallet->update(['balance' => $newBalance]);
+
+                $wallet->transactions()->create([
+                    'transaction_type' => 'deduction',
+                    'payment_method' => 'transfer',
+                    'amount' => $admissionFee,
+                    'balance_after' => $newBalance,
+                    'service' => 'Inpatient Admission',
+                    'description' => 'Admission bed fee deducted.',
+                    'performed_by' => Auth::user()->name,
+                    'transacted_at' => now(),
+                ]);
+            }
+        });
+
+        return back()->with('status', 'Patient admitted successfully, and wallet deducted.');
     }
 
     public function storeReferral(Request $request, Visit $visit)
@@ -224,7 +254,7 @@ class DoctorPortalController extends Controller
             'notes' => ['nullable', 'string'],
         ]);
 
-        \App\Models\Surgery::create([
+        Surgery::create([
             'visit_id' => $visit->id,
             'patient_id' => $visit->patient_id,
             'procedure_name' => $data['procedure_name'],
@@ -344,6 +374,7 @@ class DoctorPortalController extends Controller
     {
         // "Clinic Queue" - Active visits (pending/in_progress)
         $queue = Visit::with(['patient', 'department'])
+            ->where('doctor_id', Auth::id())
             ->whereIn('status', ['pending', 'in_progress'])
             ->orderBy('scheduled_at')
             ->paginate(20);
@@ -355,6 +386,7 @@ class DoctorPortalController extends Controller
     {
         // "Appointments" - All scheduled visits
         $appointments = Visit::with(['patient', 'department'])
+            ->where('doctor_id', Auth::id())
             ->orderByDesc('scheduled_at')
             ->paginate(20);
 
@@ -364,7 +396,9 @@ class DoctorPortalController extends Controller
     public function prescriptions()
     {
         // "Prescriptions" - History of prescriptions by this doctor (or all)
-        $prescriptions = Prescription::with(['visit.patient'])
+        $prescriptions = Prescription::whereHas('visit', function($q) {
+                $q->where('doctor_id', Auth::id());
+            })->with(['visit.patient'])
             ->latest()
             ->paginate(20);
 
@@ -374,7 +408,9 @@ class DoctorPortalController extends Controller
     public function labs()
     {
         // "Lab Results" - History of lab tests
-        $labs = LabTest::with(['visit.patient'])
+        $labs = LabTest::whereHas('visit', function($q) {
+                $q->where('doctor_id', Auth::id());
+            })->with(['visit.patient'])
             ->latest()
             ->paginate(20);
 
@@ -383,18 +419,22 @@ class DoctorPortalController extends Controller
 
     public function nursingNotes()
     {
-        // "Nursing Notes" - Recent notes
-        // Assuming NursingNote model exists and is linked to visits
-        $notes = \App\Models\NursingNote::with(['visit.patient'])
+        // "Nursing Notes" - filter to patients assigned to this doctor
+        $notes = \App\Models\NursingNote::whereHas('visit', function($q) {
+                $q->where('doctor_id', Auth::id());
+            })->with(['visit.patient'])
             ->latest('recorded_at')
             ->paginate(20);
 
         return view('doctor.nursing-notes', compact('notes'));
     }
 
-    public function theatreRequests(\Illuminate\Http\Request $request)
+    public function theatreRequests(Request $request)
     {
-        $query = \App\Models\Surgery::with(['patient']);
+        $query = Surgery::with(['patient'])
+            ->whereHas('visit', function($q) {
+                $q->where('doctor_id', Auth::id());
+            });
 
         if ($request->has('search')) {
             $search = $request->search;
@@ -411,7 +451,7 @@ class DoctorPortalController extends Controller
         return view('doctor.theatre-requests', compact('surgeries'));
     }
 
-    public function manageSurgery(\App\Models\Surgery $surgery)
+    public function manageSurgery(Surgery $surgery)
     {
         // Ensure only surgeons or relevant doctors can access
         // Ideally check department, but for now simple View return
@@ -419,7 +459,7 @@ class DoctorPortalController extends Controller
         return view('doctor.surgeries.manage', compact('surgery'));
     }
 
-    public function updateSurgeryNotes(\Illuminate\Http\Request $request, \App\Models\Surgery $surgery)
+    public function updateSurgeryNotes(Request $request, Surgery $surgery)
     {
         $surgery->update([
             'notes' => $request->notes,
@@ -428,7 +468,7 @@ class DoctorPortalController extends Controller
         return back()->with('success', 'Notes updated.');
     }
 
-    public function completeSurgery(\App\Models\Surgery $surgery)
+    public function completeSurgery(Surgery $surgery)
     {
         $surgery->update([
             'status' => 'completed',
@@ -437,7 +477,7 @@ class DoctorPortalController extends Controller
         return redirect()->route('doctor.portal.dashboard')->with('success', 'Surgery completed successfully.');
     }
 
-    public function printSurgeryReport(\App\Models\Surgery $surgery)
+    public function printSurgeryReport(Surgery $surgery)
     {
         $surgery->load(['patient', 'visit']);
         return view('doctor.surgeries.print', compact('surgery'));

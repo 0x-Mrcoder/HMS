@@ -3,12 +3,15 @@
 namespace App\Http\Controllers;
 
 use App\Models\LabTest;
+use App\Traits\GeneratesInvoices;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
 class LaboratoryController extends Controller
 {
+    use GeneratesInvoices;
+
     public function index(Request $request)
     {
         $status = $request->string('status')->toString();
@@ -108,9 +111,16 @@ class LaboratoryController extends Controller
                 $newBalance = $wallet->balance - $chargeAmount;
                 $wallet->update(['balance' => $newBalance]);
 
+                // Create Invoice
+                $this->createInvoice($labTest->visit->patient, [[
+                    'description' => "Laboratory Test: {$labTest->test_name}",
+                    'quantity' => 1,
+                    'unit_price' => $chargeAmount,
+                ]], 'paid', $data['technician_name'] ?? 'Laboratory Team');
+
                 $wallet->transactions()->create([
                     'transaction_type' => 'deduction',
-                    'payment_method' => 'wallet',
+                    'payment_method' => 'transfer',
                     'amount' => $chargeAmount,
                     'balance_after' => $newBalance,
                     'service' => 'Laboratory - ' . $labTest->test_name,

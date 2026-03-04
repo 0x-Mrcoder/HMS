@@ -11,18 +11,30 @@ use App\Models\Surgery;
 use App\Models\Visit;
 use App\Models\Wallet;
 use App\Models\WalletTransaction;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Auth;
 
 class DashboardController extends Controller
 {
     public function __invoke()
     {
-        $user = auth()->user();
+        /** @var \App\Models\User $user */
+        $user = Auth::user();
 
         if ($user->role === 'doctor') {
             return redirect()->route('doctor.portal.dashboard');
         }
         if ($user->role === 'pharmacy') {
             return redirect()->route('pharmacy.portal.dashboard');
+        }
+        if ($user->role === 'nurse') {
+            return redirect()->route('nurse.portal.dashboard');
+        }
+        if ($user->role === 'laboratory') {
+            return redirect()->route('laboratory.tests.index');
+        }
+        if ($user->role === 'accounts' || $user->role === 'accountant') {
+            return redirect()->route('accounts.index');
         }
         if ($user->role === 'patient') {
             return redirect()->route('patient.portal.dashboard');
@@ -65,7 +77,7 @@ class DashboardController extends Controller
             ->limit(5)
             ->get();
 
-        $channelSplit = FinancialRecord::select('payment_channel', \DB::raw('SUM(amount) as total'))
+        $channelSplit = FinancialRecord::select('payment_channel', DB::raw('SUM(amount) as total'))
             ->groupBy('payment_channel')
             ->pluck('total', 'payment_channel');
 

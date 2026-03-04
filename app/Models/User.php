@@ -24,6 +24,8 @@ class User extends Authenticatable
         'email',
         'password',
         'role',
+        'is_active',
+        'department_id',
         'patient_id',
     ];
 
@@ -48,6 +50,16 @@ class User extends Authenticatable
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
         ];
+    }
+
+    public function getPortalLabelAttribute(): string
+    {
+        return config("hms.portals.{$this->role}.label", ucfirst($this->role));
+    }
+
+    public function notifications()
+    {
+        return $this->hasMany(HmsNotification::class);
     }
 
     public function patient()

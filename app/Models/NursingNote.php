@@ -11,8 +11,9 @@ class NursingNote extends Model
 
     protected $fillable = [
         'visit_id',
+        'nurse_id',
         'nurse_name',
-        'note_type',
+        'type',
         'note',
         'recorded_at',
     ];

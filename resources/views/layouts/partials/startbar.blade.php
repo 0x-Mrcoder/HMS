@@ -79,6 +79,18 @@
                         </a>
                     </li>
                     <li class="nav-item">
+                        <a class="nav-link" href="{{ route('administration.users.index') }}">
+                            <i class="iconoir-user menu-icon"></i>
+                            <span>Staff & Users</span>
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link" href="{{ route('administration.audit-logs') }}">
+                            <i class="iconoir-network-right menu-icon"></i>
+                            <span>Audit Trail</span>
+                        </a>
+                    </li>
+                    <li class="nav-item">
                         <a class="nav-link" href="{{ route('transactions.index') }}">
                             <i class="iconoir-coins menu-icon"></i>
                             <span>Wallet Transactions</span>

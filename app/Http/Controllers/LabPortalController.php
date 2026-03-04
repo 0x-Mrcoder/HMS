@@ -108,6 +108,7 @@ class LabPortalController extends Controller
             'results' => 'nullable|array',
             'results.*.parameter' => 'required_with:results|string',
             'results.*.value' => 'required_with:results|string',
+            'attachment' => 'nullable|file|mimes:pdf,jpg,jpeg,png|max:5120',
         ]);
 
         $data = [
@@ -117,7 +118,25 @@ class LabPortalController extends Controller
             'result_data' => $request->results ?? [], // Save structured data
         ];
 
+        if ($request->hasFile('attachment')) {
+            $data['result_attachment'] = $request->file('attachment')->store('lab-attachments', 'public');
+        }
+
         $labTest->update($data);
+
+        // Trigger Notification to Doctor
+        if ($labTest->visit && $labTest->visit->doctor_id) {
+            \App\Models\HmsNotification::create([
+                'user_id' => $labTest->visit->doctor_id,
+                'type' => 'lab_result_ready',
+                'title' => 'Lab Result Ready',
+                'body' => "The lab result for {$labTest->test_name} is ready for patient {$labTest->visit->patient->full_name}.",
+                'link' => route('doctor.portal.visits.show', $labTest->visit_id),
+                'is_urgent' => false,
+                'notifiable_type' => \App\Models\LabTest::class,
+                'notifiable_id' => $labTest->id,
+            ]);
+        }
 
         return redirect()->route('lab.portal.requests.show', $labTest->id)->with('status', 'Test updated and finalized.');
     }

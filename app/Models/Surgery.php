@@ -38,6 +38,11 @@ class Surgery extends Model
         return $this->belongsTo(Visit::class);
     }
 
+    public function consumables()
+    {
+        return $this->hasMany(SurgeryConsumable::class);
+    }
+
     public function patient()
     {
         return $this->belongsTo(Patient::class);

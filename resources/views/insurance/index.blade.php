@@ -131,6 +131,7 @@
                                     </td>
                                     <td><span class="badge bg-secondary-subtle text-capitalize">{{ $claim->claim_status }}</span></td>
                                     <td class="text-end">
+                                        <a href="{{ route('insurance.claims.export-pdf', $claim) }}" class="btn btn-outline-secondary btn-sm" target="_blank">Export</a>
                                         <a href="{{ route('insurance.claims.show', $claim) }}" class="btn btn-soft-primary btn-sm">Details</a>
                                     </td>
                                 </tr>

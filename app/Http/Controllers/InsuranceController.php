@@ -139,7 +139,7 @@ class InsuranceController extends Controller
 
                 $wallet->transactions()->create([
                     'transaction_type' => 'deduction',
-                    'payment_method' => 'wallet',
+                    'payment_method' => 'transfer',
                     'amount' => $coPayAmount,
                     'balance_after' => $newBalance,
                     'service' => 'NHIS Co-Pay',
@@ -171,5 +171,18 @@ class InsuranceController extends Controller
         }
 
         return $decoded;
+    }
+
+    public function exportPdf(InsuranceClaim $claim)
+    {
+        if (!class_exists('\Barryvdh\DomPDF\Facade\Pdf')) {
+            return back()->with('error', 'PDF generation is currently unavailable. Please ensure the barryvdh/laravel-dompdf package is installed via composer.');
+        }
+
+        $claim->load(['patient', 'visit.doctor', 'visit.department']);
+        
+        $pdf = \Barryvdh\DomPDF\Facade\Pdf::loadView('insurance.export-pdf', compact('claim'));
+        
+        return $pdf->download("nhis_claim_{$claim->policy_number}_{$claim->id}.pdf");
     }
 }

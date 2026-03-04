@@ -18,8 +18,11 @@
                 </div>
             </div>
             <div class="card mt-3">
-                <div class="card-header">
+                <div class="card-header d-flex justify-content-between align-items-center">
                     <h5 class="mb-0">Claim Reference</h5>
+                    <a href="{{ route('insurance.claims.export-pdf', $claim) }}" class="btn btn-sm btn-outline-primary" target="_blank">
+                        Export PDF
+                    </a>
                 </div>
                 <div class="card-body">
                     <p class="mb-1"><span class="text-muted">Policy:</span> {{ $claim->policy_number }}</p>

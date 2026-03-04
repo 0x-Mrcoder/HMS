@@ -24,3 +24,5 @@ Route::prefix('nursing')->group(function () {
         Route::post('/visits/{visitId}/notes', [NursingApiController::class, 'storeNote']);
     });
 });
+
+Route::post('/webhooks/zainpay', [\App\Http\Controllers\Api\WebhookController::class, 'handleZainpay']);

@@ -4,11 +4,15 @@ namespace App\Http\Controllers;
 
 use App\Models\Prescription;
 use App\Models\Visit;
+use App\Traits\GeneratesInvoices;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 
 class PharmacyPortalController extends Controller
 {
+    use GeneratesInvoices;
+
     public function dashboard()
     {
         abort_unless(Auth::user()?->role === 'pharmacy', 403);
@@ -26,19 +30,21 @@ class PharmacyPortalController extends Controller
             ->get();
 
         $visitsAwaitingPharmacy = Visit::with(['patient', 'department'])
-            ->whereHas('prescriptions', fn ($query) => $query->where('status', 'pending'))
+            ->whereHas('prescriptions', fn($query) => $query->where('status', 'pending'))
             ->orderBy('scheduled_at')
             ->limit(5)
             ->get();
 
         $metrics = [
-            'pending_orders' => $pendingQueue->count(),
+            'pending_orders' => Prescription::where('status', 'pending')->count(),
             'dispensed_today' => Prescription::where('status', 'dispensed')
                 ->whereDate('dispensed_at', today())
                 ->count(),
             'wallet_deductions_today' => Prescription::where('status', 'dispensed')
                 ->whereDate('dispensed_at', today())
                 ->sum('total_cost'),
+            'low_stock' => \App\Models\Drug::where('stock', '<', 10)->count(),
+            'expiring_soon' => \App\Models\Drug::where('expiry_date', '<', now()->addMonths(3))->count(),
         ];
 
         return view('pharmacy.dashboard', compact(
@@ -60,7 +66,7 @@ class PharmacyPortalController extends Controller
     public function show(Prescription $prescription)
     {
         $prescription->load(['visit.patient.wallet']);
-        
+
         // Check current stock
         $drug = \App\Models\Drug::where('name', $prescription->drug_name)->first();
         $stock = $drug ? $drug->stock : 0;
@@ -76,7 +82,7 @@ class PharmacyPortalController extends Controller
         }
 
         $drug = \App\Models\Drug::where('name', $prescription->drug_name)->first();
-        
+
         if (!$drug) {
             return back()->with('error', 'Drug not found in inventory.');
         }
@@ -86,7 +92,8 @@ class PharmacyPortalController extends Controller
         }
 
         $totalCost = $drug->price * $prescription->quantity;
-        $patientWallet = $prescription->visit->patient->wallet;
+        $patient = $prescription->visit->patient;
+        $patientWallet = $patient->wallet;
 
         if (!$patientWallet || $patientWallet->balance < $totalCost) {
             return back()->with('error', 'Insufficient wallet balance.');
@@ -96,7 +103,7 @@ class PharmacyPortalController extends Controller
         $drug->decrement('stock', $prescription->quantity);
 
         // Log Stock Change
-        \DB::table('drug_stock_logs')->insert([
+        DB::table('drug_stock_logs')->insert([
             'drug_id' => $drug->id,
             'user_id' => Auth::id(),
             'quantity_change' => -$prescription->quantity,
@@ -106,17 +113,26 @@ class PharmacyPortalController extends Controller
             'updated_at' => now(),
         ]);
 
-        // Deduct Wallet
-        $patientWallet->decrement('balance', $totalCost);
+        // Dedect Wallet & Generate Invoice
+        DB::transaction(function () use ($patientWallet, $totalCost, $prescription, $drug, $patient) {
+            $patientWallet->decrement('balance', $totalCost);
 
-        // Update Prescription
-        $prescription->update([
-            'status' => 'dispensed',
-            'dispensed_at' => now(),
-            'dispensed_by' => Auth::user()->name,
-            'unit_price' => $drug->price,
-            'total_cost' => $totalCost,
-        ]);
+            // Create Invoice
+            $this->createInvoice($patient, [[
+                'description' => "Medication: {$drug->name}",
+                'quantity' => $prescription->quantity,
+                'unit_price' => $drug->price,
+            ]], 'paid', Auth::user()->name);
+
+            // Update Prescription
+            $prescription->update([
+                'status' => 'dispensed',
+                'dispensed_at' => now(),
+                'dispensed_by' => Auth::user()->name,
+                'unit_price' => $drug->price,
+                'total_cost' => $totalCost,
+            ]);
+        });
 
         return redirect()->route('pharmacy.portal.dashboard')->with('status', 'Prescription dispensed successfully.');
     }
@@ -129,7 +145,7 @@ class PharmacyPortalController extends Controller
 
     public function store(Request $request)
     {
-        $data = $rerquest->validate([
+        $data = $request->validate([
             'name' => ['required', 'string', 'max:255', 'unique:drugs,name'],
             'price' => ['required', 'numeric', 'min:0'],
             'stock' => ['required', 'integer', 'min:0'],
@@ -140,7 +156,7 @@ class PharmacyPortalController extends Controller
         $drug = \App\Models\Drug::create($data);
 
         // Log Stock Change
-        \DB::table('drug_stock_logs')->insert([
+        DB::table('drug_stock_logs')->insert([
             'drug_id' => $drug->id,
             'user_id' => Auth::id(),
             'quantity_change' => $data['stock'],
@@ -167,7 +183,7 @@ class PharmacyPortalController extends Controller
         $stockDiff = $data['stock'] - $oldStock;
 
         if ($stockDiff != 0) {
-            \DB::table('drug_stock_logs')->insert([
+            DB::table('drug_stock_logs')->insert([
                 'drug_id' => $drug->id,
                 'user_id' => Auth::id(),
                 'quantity_change' => $stockDiff,
@@ -196,7 +212,7 @@ class PharmacyPortalController extends Controller
 
     public function stockLogs(\App\Models\Drug $drug)
     {
-        $logs = \DB::table('drug_stock_logs')
+        $logs = DB::table('drug_stock_logs')
             ->join('users', 'drug_stock_logs.user_id', '=', 'users.id')
             ->where('drug_id', $drug->id)
             ->select('drug_stock_logs.*', 'users.name as user_name')
@@ -233,14 +249,16 @@ class PharmacyPortalController extends Controller
 
     public function profile()
     {
+        /** @var \App\Models\User $user */
         $user = Auth::user();
         return view('pharmacy.profile', compact('user'));
     }
 
     public function updateProfile(Request $request)
     {
+        /** @var \App\Models\User $user */
         $user = Auth::user();
-        
+
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'email' => ['required', 'email', 'max:255', 'unique:users,email,' . $user->id],
@@ -264,7 +282,9 @@ class PharmacyPortalController extends Controller
             'password' => ['required', 'confirmed', \Illuminate\Validation\Rules\Password::defaults()],
         ]);
 
-        Auth::user()->update([
+        /** @var \App\Models\User $user */
+        $user = Auth::user();
+        $user->update([
             'password' => \Illuminate\Support\Facades\Hash::make($request->password),
         ]);
 

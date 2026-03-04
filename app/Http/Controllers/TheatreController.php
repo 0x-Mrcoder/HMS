@@ -3,9 +3,11 @@
 namespace App\Http\Controllers;
 
 use App\Models\Patient;
+use App\Models\Prescription;
 use App\Models\Surgery;
 use App\Models\Visit;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
@@ -129,7 +131,7 @@ class TheatreController extends Controller
 
                 $wallet->transactions()->create([
                     'transaction_type' => 'deduction',
-                    'payment_method' => 'wallet',
+                    'payment_method' => 'transfer',
                     'amount' => $actualCost,
                     'balance_after' => $newBalance,
                     'service' => 'Theatre - ' . $surgery->procedure_name,
@@ -154,5 +156,82 @@ class TheatreController extends Controller
         $lines = array_filter(array_map('trim', preg_split('/\r?\n/', $rawMaterials)));
 
         return empty($lines) ? null : array_values($lines);
+    }
+
+    public function storeConsumable(Request $request, Surgery $surgery)
+    {
+        $data = $request->validate([
+            'item_name' => 'required|string|max:255',
+            'quantity' => 'required|integer|min:1',
+            'unit_cost' => 'required|numeric|min:0',
+        ]);
+
+        $surgery->consumables()->create([
+            'item_name' => $data['item_name'],
+            'quantity' => $data['quantity'],
+            'unit_cost' => $data['unit_cost'],
+            'total_cost' => $data['quantity'] * $data['unit_cost'],
+            'recorded_by' => Auth::user()->name,
+        ]);
+
+        return back()->with('status', 'Consumable added successfully.');
+    }
+
+    public function deleteConsumable(\App\Models\SurgeryConsumable $consumable)
+    {
+        $consumable->delete();
+        return back()->with('status', 'Consumable removed.');
+    }
+
+    public function storePostOpTask(Request $request, Surgery $surgery)
+    {
+        if (!$surgery->visit_id) {
+            return back()->with('error', 'Cannot assign tasks: Surgery is not linked to an active visit.');
+        }
+
+        $data = $request->validate([
+            'activity_name' => 'required|string|max:255',
+            'instructions' => 'nullable|string',
+        ]);
+
+        \App\Models\NursingActivity::create([
+            'visit_id' => $surgery->visit_id,
+            'patient_id' => $surgery->patient_id,
+            'activity_name' => $data['activity_name'],
+            'instructions' => $data['instructions'],
+            'ordered_by' => Auth::id(),
+            'status' => 'pending',
+        ]);
+
+        return back()->with('status', 'Post-surgery task assigned to nursing.');
+    }
+
+    public function storePharmacyRequest(Request $request, Surgery $surgery)
+    {
+        if (!$surgery->visit_id) {
+            return back()->with('error', 'Cannot request drugs: Surgery is not linked to an active visit.');
+        }
+
+        $data = $request->validate([
+            'drug_name' => 'required|string|max:255',
+            'dosage' => 'required|string|max:100',
+            'frequency' => 'required|string|max:100',
+            'duration' => 'required|string|max:100',
+            'quantity' => 'required|integer|min:1',
+            'notes' => 'nullable|string',
+        ]);
+
+        Prescription::create([
+            'visit_id' => $surgery->visit_id,
+            'drug_name' => $data['drug_name'],
+            'dosage' => $data['dosage'],
+            'frequency' => $data['frequency'],
+            'duration' => $data['duration'],
+            'quantity' => $data['quantity'],
+            'status' => 'pending',
+            'notes' => 'Theatre Request: ' . $data['notes'],
+        ]);
+
+        return back()->with('status', 'Drug request sent to Pharmacy.');
     }
 }

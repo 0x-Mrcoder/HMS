@@ -14,6 +14,10 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->alias([
             'portal' => \App\Http\Middleware\EnsurePortalRole::class,
+            'wallet.balance' => \App\Http\Middleware\CheckWalletBalance::class,
+        ]);
+        $middleware->web(append: [
+            \App\Http\Middleware\AuditLoggerMiddleware::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

@@ -95,6 +95,147 @@
                     </form>
                 </div>
             </div>
+
+            <div class="card mt-3">
+                <div class="card-header d-flex justify-content-between align-items-center">
+                    <h5 class="mb-0">Consumables & Materials Tracking</h5>
+                    <span class="badge bg-primary-subtle text-primary">Total: ₦{{ number_format($surgery->consumables->sum('total_cost'), 2) }}</span>
+                </div>
+                <div class="card-body">
+                    <form action="{{ route('theatre.surgeries.consumables.store', $surgery) }}" method="POST" class="mb-4">
+                        @csrf
+                        <div class="row g-2 align-items-end">
+                            <div class="col-md-5">
+                                <label class="form-label">Item Name</label>
+                                <input type="text" name="item_name" class="form-control form-control-sm" required placeholder="e.g. Sutures, Gloves">
+                            </div>
+                            <div class="col-md-2">
+                                <label class="form-label">Qty</label>
+                                <input type="number" name="quantity" class="form-control form-control-sm" required min="1" value="1">
+                            </div>
+                            <div class="col-md-3">
+                                <label class="form-label">Unit Cost (₦)</label>
+                                <input type="number" name="unit_cost" class="form-control form-control-sm" required min="0" step="0.01">
+                            </div>
+                            <div class="col-md-2">
+                                <button class="btn btn-primary btn-sm w-100" type="submit">Add Item</button>
+                            </div>
+                        </div>
+                    </form>
+
+                    <div class="table-responsive">
+                        <table class="table table-sm table-bordered mb-0">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>Item</th>
+                                    <th>Qty</th>
+                                    <th>Unit Cost</th>
+                                    <th>Total Cost</th>
+                                    <th>Recorded By</th>
+                                    <th class="text-end">Action</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @forelse($surgery->consumables as $item)
+                                    <tr>
+                                        <td>{{ $item->item_name }}</td>
+                                        <td>{{ $item->quantity }}</td>
+                                        <td>₦{{ number_format($item->unit_cost, 2) }}</td>
+                                        <td>₦{{ number_format($item->total_cost, 2) }}</td>
+                                        <td><small class="text-muted">{{ $item->recorded_by }}</small></td>
+                                        <td class="text-end">
+                                            <form action="{{ route('theatre.consumables.destroy', $item) }}" method="POST" onsubmit="return confirm('Remove this item?');">
+                                                @csrf
+                                                @method('DELETE')
+                                                <button type="submit" class="btn btn-soft-danger btn-sm py-0 px-1"><i class="iconoir-trash"></i></button>
+                                            </form>
+                                        </td>
+                                    </tr>
+                                @empty
+                                    <tr>
+                                        <td colspan="6" class="text-center text-muted">No consumables recorded.</td>
+                                    </tr>
+                                @endforelse
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <div class="card mt-3 shadow-sm border-info">
+                <div class="card-header bg-info-subtle text-info">
+                    <h5 class="mb-0">Request Drugs from Pharmacy</h5>
+                </div>
+                <div class="card-body">
+                    @if(!$surgery->visit_id)
+                        <div class="alert alert-warning">Cannot request drugs because this surgery is not linked to an active Admission/Visit.</div>
+                    @else
+                        <form action="{{ route('theatre.surgeries.pharmacy.store', $surgery) }}" method="POST">
+                            @csrf
+                            <div class="row g-2 align-items-end">
+                                <div class="col-md-3">
+                                    <label class="form-label">Drug Name</label>
+                                    <input type="text" name="drug_name" class="form-control form-control-sm" required placeholder="e.g. Paracetamol">
+                                </div>
+                                <div class="col-md-2">
+                                    <label class="form-label">Dosage</label>
+                                    <input type="text" name="dosage" class="form-control form-control-sm" required placeholder="e.g. 500mg">
+                                </div>
+                                <div class="col-md-2">
+                                    <label class="form-label">Frequency</label>
+                                    <input type="text" name="frequency" class="form-control form-control-sm" required placeholder="e.g. BD">
+                                </div>
+                                <div class="col-md-2">
+                                    <label class="form-label">Duration</label>
+                                    <input type="text" name="duration" class="form-control form-control-sm" required placeholder="e.g. 5 Days">
+                                </div>
+                                <div class="col-md-1">
+                                    <label class="form-label">Qty</label>
+                                    <input type="number" name="quantity" class="form-control form-control-sm" required min="1" value="1">
+                                </div>
+                                <div class="col-md-12 mt-2">
+                                    <div class="d-flex gap-2">
+                                        <input type="text" name="notes" class="form-control form-control-sm w-100" placeholder="Optional notes for pharmacist...">
+                                        <button class="btn btn-info btn-sm text-white px-4" type="submit">Request</button>
+                                    </div>
+                                </div>
+                            </div>
+                        </form>
+                    @endif
+                </div>
+            </div>
+
+            @if($surgery->status == 'completed' || $surgery->status == 'billed')
+                <div class="card mt-3 border-danger shadow-sm">
+                    <div class="card-header bg-danger-subtle text-danger d-flex justify-content-between align-items-center">
+                        <h5 class="mb-0">Assign Post-Op Nursing Tasks</h5>
+                        <i class="iconoir-bell-notification fs-5"></i>
+                    </div>
+                    <div class="card-body">
+                        @if(!$surgery->visit_id)
+                            <div class="alert alert-warning">Cannot assign tasks because this surgery is not linked to an active Admission/Visit.</div>
+                        @else
+                            <form action="{{ route('theatre.surgeries.tasks.store', $surgery) }}" method="POST">
+                                @csrf
+                                <div class="row g-2 align-items-start">
+                                    <div class="col-md-5">
+                                        <label class="form-label">Task/Activity</label>
+                                        <input type="text" name="activity_name" class="form-control" required placeholder="e.g. Wound Dressing, Monitor BP">
+                                    </div>
+                                    <div class="col-md-5">
+                                        <label class="form-label">Instructions / Notes</label>
+                                        <input type="text" name="instructions" class="form-control" placeholder="Optional details...">
+                                    </div>
+                                    <div class="col-md-2 mt-4 pt-1">
+                                        <button class="btn btn-danger w-100 fw-bold" type="submit">Assign</button>
+                                    </div>
+                                </div>
+                            </form>
+                            <p class="text-muted mt-3 mb-0 fs-12"><i class="iconoir-info-circle me-1"></i> Assigned tasks will appear directly in the Nurse Portal for immediate action.</p>
+                        @endif
+                    </div>
+                </div>
+            @endif
         </div>
     </div>
 </div>

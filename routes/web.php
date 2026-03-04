@@ -3,10 +3,12 @@
 use App\Http\Controllers\AccountsController;
 use App\Http\Controllers\AdministrationController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\DoctorPortalController;
 use App\Http\Controllers\InsuranceController;
+use App\Http\Controllers\InvoiceController;
 use App\Http\Controllers\LaboratoryController;
 use App\Http\Controllers\NursingController;
-use App\Http\Controllers\DoctorPortalController;
+use App\Http\Controllers\NursingPortalController;
 use App\Http\Controllers\PatientController;
 use App\Http\Controllers\PatientPortalController;
 use App\Http\Controllers\PatientPageController;
@@ -26,6 +28,11 @@ Route::get('/', function () {
 
 Route::middleware('auth')->group(function () {
     Route::get('/dashboard', DashboardController::class)->name('dashboard');
+
+    Route::post('/notifications/mark-read', function () {
+        request()->user()->notifications()->whereNull('read_at')->update(['read_at' => now()]);
+        return back()->with('status', 'Notifications marked as read.');
+    })->name('notifications.mark-read');
 
     Route::resource('patients', PatientController::class)->only(['index', 'create', 'store', 'show']);
 
@@ -55,11 +62,26 @@ Route::middleware('auth')->group(function () {
         Route::post('notes', [NursingController::class, 'store'])->name('notes.store');
     });
 
+    // Portal Routes for Nurse
+    Route::prefix('nurse')->name('nurse.portal.')->middleware(['portal:nurse'])->group(function () {
+        Route::get('dashboard', [NursingPortalController::class, 'dashboard'])->name('dashboard');
+        Route::get('ward-round', [NursingPortalController::class, 'wardRound'])->name('ward-round');
+        Route::get('vitals', [NursingPortalController::class, 'vitals'])->name('vitals');
+        Route::post('vitals', [NursingPortalController::class, 'storeVitals'])->name('vitals.store');
+        Route::post('activities', [NursingPortalController::class, 'storeActivity'])->name('activities.store');
+        Route::patch('activities/{activity}', [NursingPortalController::class, 'completeActivity'])->name('activities.complete');
+        Route::post('escalation', [NursingPortalController::class, 'storeEscalation'])->name('escalation.store');
+    });
+
     Route::prefix('theatre')->name('theatre.')->group(function () {
         Route::get('surgeries', [TheatreController::class, 'index'])->name('surgeries.index');
         Route::post('surgeries', [TheatreController::class, 'store'])->name('surgeries.store');
         Route::get('surgeries/{surgery}', [TheatreController::class, 'show'])->name('surgeries.show');
         Route::patch('surgeries/{surgery}', [TheatreController::class, 'update'])->name('surgeries.update');
+        Route::post('surgeries/{surgery}/consumables', [TheatreController::class, 'storeConsumable'])->name('surgeries.consumables.store');
+        Route::post('surgeries/{surgery}/tasks', [TheatreController::class, 'storePostOpTask'])->name('surgeries.tasks.store');
+        Route::post('surgeries/{surgery}/pharmacy', [TheatreController::class, 'storePharmacyRequest'])->name('surgeries.pharmacy.store');
+        Route::delete('consumables/{consumable}', [TheatreController::class, 'deleteConsumable'])->name('consumables.destroy');
     });
 
     Route::prefix('insurance')->name('insurance.')->group(function () {
@@ -67,14 +89,38 @@ Route::middleware('auth')->group(function () {
         Route::post('claims', [InsuranceController::class, 'store'])->name('claims.store');
         Route::get('claims/{claim}', [InsuranceController::class, 'show'])->name('claims.show');
         Route::patch('claims/{claim}', [InsuranceController::class, 'update'])->name('claims.update');
+        Route::get('claims/{claim}/export-pdf', [InsuranceController::class, 'exportPdf'])->name('claims.export-pdf');
     });
 
     Route::get('accounts', [AccountsController::class, 'index'])->name('accounts.index');
     Route::post('accounts/records', [AccountsController::class, 'store'])->name('accounts.records.store');
+    
+    // Invoices
+    Route::get('invoices', [InvoiceController::class, 'index'])->name('invoices.index');
+    Route::get('invoices/{invoice}', [InvoiceController::class, 'show'])->name('invoices.show');
+    Route::get('invoices/{invoice}/print', [InvoiceController::class, 'print'])->name('invoices.print');
+    Route::patch('invoices/{invoice}/pay', [InvoiceController::class, 'markAsPaid'])->name('invoices.pay');
 
     Route::get('administration', [AdministrationController::class, 'index'])->name('administration.index');
     Route::post('administration/departments', [AdministrationController::class, 'storeDepartment'])->name('administration.departments.store');
     Route::post('administration/services', [AdministrationController::class, 'storeService'])->name('administration.services.store');
+    
+    // User Management
+    Route::get('administration/users', [AdministrationController::class, 'users'])->name('administration.users.index');
+    Route::get('administration/users/create', [AdministrationController::class, 'createUser'])->name('administration.users.create');
+    Route::post('administration/users', [AdministrationController::class, 'storeUser'])->name('administration.users.store');
+    Route::get('administration/users/{user}/edit', [AdministrationController::class, 'editUser'])->name('administration.users.edit');
+    Route::patch('administration/users/{user}', [AdministrationController::class, 'updateUser'])->name('administration.users.update');
+    Route::patch('administration/users/{user}/toggle', [AdministrationController::class, 'toggleUserStatus'])->name('administration.users.toggle-status');
+
+    // Audit Logs
+    Route::get('administration/audit-logs', [AdministrationController::class, 'auditLogs'])->name('administration.audit-logs');
+
+    // Financial Reports
+    Route::get('accounts/reports', [AccountsController::class, 'reports'])->name('accounts.reports');
+
+    // Wallet Refund (Admin)
+    Route::post('wallets/{wallet}/refund', [WalletController::class, 'storeTransaction'])->name('wallets.refund');
 });
 
 Route::post('/logout', [PortalAuthController::class, 'destroy'])->middleware('auth')->name('logout');
@@ -125,14 +171,17 @@ Route::middleware(['auth', 'portal:patient'])->prefix('patient')->name('patient.
 Route::middleware(['auth', 'portal:doctor'])->prefix('doctor')->name('doctor.portal.')->group(function () {
     Route::get('/dashboard', [DoctorPortalController::class, 'dashboard'])->name('dashboard');
     Route::get('/patients', [DoctorPortalController::class, 'patients'])->name('patients.index');
-    Route::get('/patients/{patient}', [DoctorPortalController::class, 'showPatient'])->name('patients.show');
-    Route::get('/visits/{visit}', [DoctorPortalController::class, 'showVisit'])->name('visits.show');
-    Route::post('/visits/{visit}/prescribe', [DoctorPortalController::class, 'storePrescription'])->name('visits.prescribe');
-    Route::post('/visits/{visit}/lab-test', [DoctorPortalController::class, 'storeLabTest'])->name('visits.lab-test');
-    Route::post('/visits/{visit}/diagnosis', [DoctorPortalController::class, 'storeDiagnosis'])->name('visits.diagnosis');
-    Route::post('/visits/{visit}/admit', [DoctorPortalController::class, 'storeAdmission'])->name('visits.admit');
-    Route::post('/visits/{visit}/refer', [DoctorPortalController::class, 'storeReferral'])->name('visits.refer');
-    Route::post('/visits/{visit}/surgery', [DoctorPortalController::class, 'storeSurgery'])->name('visits.surgery');
+
+    Route::middleware(['wallet.balance'])->group(function () {
+        Route::get('/patients/{patient}', [DoctorPortalController::class, 'showPatient'])->name('patients.show');
+        Route::get('/visits/{visit}', [DoctorPortalController::class, 'showVisit'])->name('visits.show');
+        Route::post('/visits/{visit}/prescribe', [DoctorPortalController::class, 'storePrescription'])->name('visits.prescribe');
+        Route::post('/visits/{visit}/lab-test', [DoctorPortalController::class, 'storeLabTest'])->name('visits.lab-test');
+        Route::post('/visits/{visit}/diagnosis', [DoctorPortalController::class, 'storeDiagnosis'])->name('visits.diagnosis');
+        Route::post('/visits/{visit}/admit', [DoctorPortalController::class, 'storeAdmission'])->name('visits.admit');
+        Route::post('/visits/{visit}/refer', [DoctorPortalController::class, 'storeReferral'])->name('visits.refer');
+        Route::post('/visits/{visit}/surgery', [DoctorPortalController::class, 'storeSurgery'])->name('visits.surgery');
+    });
     Route::get('/drugs/search', [DoctorPortalController::class, 'searchDrugs'])->name('drugs.search');
 
     // New Menu Routes

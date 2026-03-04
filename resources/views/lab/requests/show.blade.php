@@ -70,7 +70,7 @@
                             </div>
                         </form>
                     @elseif($labTest->status == 'in_progress')
-                        <form action="{{ route('lab.portal.update', $labTest->id) }}" method="POST">
+                        <form action="{{ route('lab.portal.update', $labTest->id) }}" method="POST" enctype="multipart/form-data">
                             @csrf
                             
                             <div class="d-flex justify-content-between align-items-center mb-3">
@@ -111,6 +111,12 @@
                             </div>
 
                             <div class="mb-4">
+                                <label class="form-label">Result Document/Image Attachment (Optional)</label>
+                                <input type="file" name="attachment" class="form-control" accept=".pdf,.png,.jpg,.jpeg">
+                                <small class="text-muted">Max size: 5MB</small>
+                            </div>
+
+                            <div class="mb-4">
                                 <label class="form-label">Technician's Remarks / Summary</label>
                                 <textarea name="result_summary" class="form-control" rows="3" placeholder="Overall conclusion (e.g. Parasites detected, Values normal)..." required></textarea>
                             </div>
@@ -122,9 +128,15 @@
                             </div>
                         </form>
 
+                        <script id="templates-data" type="application/json">
+                            {!! json_encode($allTemplates->keyBy('test_name')) !!}
+                        </script>
+                        <script id="initial-data" type="application/json">
+                            {!! json_encode($initialTemplate) !!}
+                        </script>
                         <script>
                             // Store all templates in JS
-                            const availableTemplates = @json($allTemplates->keyBy('test_name'));
+                            const availableTemplates = JSON.parse(document.getElementById('templates-data').textContent);
 
                             function addResultRow(data = {}) {
                                 const index = document.querySelectorAll('#resultsBody tr').length;
@@ -176,7 +188,7 @@
 
                             // Initialize
                             document.addEventListener('DOMContentLoaded', () => {
-                                const initial = @json($initialTemplate);
+                                const initial = JSON.parse(document.getElementById('initial-data').textContent);
                                 
                                 if (initial && initial.length > 0) {
                                     initial.forEach(field => addResultRow(field));
@@ -226,6 +238,15 @@
                             <h6 class="fw-bold">Summary / Remarks</h6>
                             <p class="text-muted p-3 bg-light rounded">{{ $labTest->result_summary }}</p>
                         </div>
+
+                        @if($labTest->result_attachment)
+                            <div class="mb-4">
+                                <h6 class="fw-bold">Attachment</h6>
+                                <a href="{{ asset('storage/' . $labTest->result_attachment) }}" target="_blank" class="btn btn-outline-secondary btn-sm">
+                                    <i class="iconoir-download"></i> View Document
+                                </a>
+                            </div>
+                        @endif
 
                         <div class="d-flex gap-2">
                              <a href="{{ route('lab.portal.requests.print', $labTest->id) }}" target="_blank" class="btn btn-outline-primary flex-grow-1">

@@ -15,7 +15,7 @@ class PharmacyController extends Controller
         $search = $request->string('q')->toString();
 
         $prescriptions = Prescription::with(['visit.patient'])
-            ->when($status, fn ($query) => $query->where('status', $status))
+            ->when($status, fn($query) => $query->where('status', $status))
             ->when($search, function ($query) use ($search) {
                 $query->where(function ($subQuery) use ($search) {
                     $subQuery->where('drug_name', 'like', "%{$search}%")
@@ -34,7 +34,8 @@ class PharmacyController extends Controller
             ->groupBy('status')
             ->pluck('total', 'status');
 
-        return view('pharmacy.index', compact('prescriptions', 'status', 'search', 'statusCounts'));
+        $showRoute = 'admin.pharmacy.prescriptions.show';
+        return view('pharmacy.index', compact('prescriptions', 'status', 'search', 'statusCounts', 'showRoute'));
     }
 
     public function show(Prescription $prescription)
@@ -113,7 +114,7 @@ class PharmacyController extends Controller
 
                 $wallet->transactions()->create([
                     'transaction_type' => 'deduction',
-                    'payment_method' => 'wallet',
+                    'payment_method' => 'transfer',
                     'amount' => $chargeAmount,
                     'balance_after' => $newBalance,
                     'service' => 'Pharmacy - ' . $prescription->drug_name,

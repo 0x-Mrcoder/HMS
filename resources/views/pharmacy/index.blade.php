@@ -72,7 +72,7 @@
                             <td>₦{{ number_format($prescription->total_cost, 2) }}</td>
                             <td><span class="badge bg-secondary-subtle text-capitalize">{{ $prescription->status }}</span></td>
                             <td class="text-end">
-                                <a href="{{ route('pharmacy.prescriptions.show', $prescription) }}" class="btn btn-soft-primary btn-sm">Details</a>
+                                <a href="{{ route($showRoute ?? 'pharmacy.portal.prescriptions.show', $prescription) }}" class="btn btn-soft-primary btn-sm">Details</a>
                             </td>
                         </tr>
                     @empty

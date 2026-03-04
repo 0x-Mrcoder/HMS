@@ -31,13 +31,17 @@ class NursingController extends Controller
     {
         $data = $request->validate([
             'visit_id' => ['required', 'exists:visits,id'],
-            'nurse_name' => ['required', 'string', 'max:120'],
-            'note_type' => ['nullable', 'string', 'max:120'],
+            'nurse_name' => ['nullable', 'string', 'max:120'],
+            'type' => ['nullable', 'string', 'max:120'],
             'note' => ['required', 'string'],
         ]);
 
         NursingNote::create([
-            ...$data,
+            'visit_id' => $data['visit_id'],
+            'nurse_id' => auth()->id(),
+            'nurse_name' => $data['nurse_name'] ?? auth()->user()->name,
+            'type' => $data['type'] ?? 'general',
+            'note' => $data['note'],
             'recorded_at' => now(),
         ]);
 
